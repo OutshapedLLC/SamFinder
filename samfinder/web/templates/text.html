@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ a.name or 'Attachment text' }}{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>{{ a.name or 'Attachment' }}</h1>
+    <div class="muted small">Text extracted by SamFinder ({{ '{:,}'.format(a.text_chars or 0) }} characters). Tables and layout may be lost; check the original for anything important.</div></div>
+  <div class="actions"><a class="btn" href="/opp/{{ nid }}">Back to opportunity</a> <a class="btn" href="/opp/{{ nid }}/file/{{ a.id }}">Download original</a></div>
+</div>
+<div class="card"><div class="pre" style="max-height:none">{{ text }}</div></div>
+{% endblock %}

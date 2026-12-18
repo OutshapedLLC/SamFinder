@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score, deadline %}
+{% block title %}Review{% endblock %}
+{% block content %}
+{% set m = q.model %}
+<div class="head">
+  <div><h1>Review suggestions</h1>
+    <div class="muted">The open notices most likely to fit Outshaped that you haven't marked yet. Mark each one <b>Good</b>, <b>Maybe</b> or <b>Bad</b>,
+      ideally with a reason. Every mark changes this list and the ranking of every search.</div></div>
+</div>
+{% if msg %}<div class="notice info">{{ msg }}</div>{% endif %}
+
+{% if suggestion %}{% set s = suggestion %}{% set boost = s.kind == 'term_boost' %}
+<div class="card" style="margin-bottom:12px">
+  <h2 style="margin-top:0">Make this a rule?</h2>
+  <p class="small">You marked <b>{{ suggestion_title or s.notice_id }}</b> {{ 'Good' if boost else 'Bad' }} because: <i>"{{ s.reason }}"</i></p>
+  <p class="small muted">A rule {{ 'raises' if boost else 'lowers' }} the score of <b>every</b> notice whose title or description contains the phrase.
+    {% if not boost %}It never hides a notice.{% endif %} Pick the phrase that captures your reason, or type a better one.</p>
+  <form method="post" action="/review/rule">
+    <input type="hidden" name="synthetic" value="{{ synthetic }}">
+    <div class="row" style="flex-wrap:wrap; gap:6px 16px; margin-bottom:8px">
+      {% for c in s.candidates %}
+      <label class="small"><input type="radio" name="text" value="{{ c }}" {{ 'checked' if loop.first }}> {{ c }}
+        {%- if c in s.in_notice %} <span class="muted">(in this notice)</span>{% endif %}</label>
+      {% endfor %}
+    </div>
+    <div class="row">
+      <input type="text" name="text_other" placeholder="or type a different word or phrase" style="width:auto; flex:1; min-width:180px">
+      <select name="kind" style="width:auto">
+        <option value="term_boost" {{ 'selected' if boost }}>Raise score by</option>
+        <option value="term_penalty" {{ 'selected' if not boost }}>Lower score by</option>
+      </select>
+      <input type="number" name="weight" value="{{ s.weight|round|int }}" min="1" max="30" step="1" style="width:70px"> points
+      <button class="btn good">Save rule</button>
+      <a class="btn" href="/review{{ '?synthetic=1' if synthetic|int else '' }}">Skip</a>
+    </div>
+  </form>
+</div>
+{% endif %}
+
+<div class="notice {{ 'info' if m.ready else 'warn' }}">
+  {% if m.ready %}
+    Learning from <b>{{ m.n_good }} Good</b> and <b>{{ m.n_bad }} Bad</b> marks, at {{ (m.strength * 100)|round|int }}% strength
+    (full strength at {{ settings_full }} marks). See what it learned on the <a href="/learning">Learning</a> page.
+  {% else %}
+    Not learning yet: it needs at least {{ need }} Good and {{ need }} Bad marks (you have {{ m.n_good }} Good, {{ m.n_bad }} Bad).
+    Until then the list is ranked by Outshaped's capability words and your search scores.
+  {% endif %}
+  {% if not ai_on %}<br>With an AI key in <a href="/settings">Settings</a>, the AI screening also reads your marks and reasons as examples.{% endif %}
+</div>
+
+{% if not q['items'] %}
+<div class="card"><p class="muted">Nothing left to review. Run a search on the <a href="/search">AI Search</a> page, or check back after tomorrow's catalog update.</p></div>
+{% endif %}
+
+{% for r in q['items'] %}{% set o = r.o %}
+<div class="card" id="r{{ loop.index }}" style="margin-bottom:12px">
+  <div class="row" style="justify-content:space-between; align-items:flex-start">
+    <div style="flex:1; min-width:280px">
+      <a href="/opp/{{ o.notice_id }}" style="font-weight:600; font-size:15px">{{ o.title }}</a>
+      <div class="small muted">{{ o.subtier or o.department or '—' }} · {{ o.notice_type or '—' }} · deadline {{ deadline(o.response_deadline) }}
+        · NAICS {{ o.naics or '—' }} · PSC {{ o.psc or '—' }}{% if o.set_aside_code %} · {{ o.set_aside_code }}{% endif %}</div>
+      <p class="small" style="margin:6px 0">{{ (o.description or 'No description in the catalog (probably all in attachments).')[:420] }}{% if (o.description or '')|length > 420 %}…{% endif %}</p>
+      <div class="small muted">Why suggested: {{ r.base_why }} {{ '%.0f'|format(r.base) }}
+        {%- if r.learned %} · your marks {{ '%+.0f'|format(r.learned.delta) }} ({{ r.learned.chance }}% likely Good: {{ r.learned.why[:4]|join(', ') }}){% endif %}
+        {%- if r.terms %} · matched {{ r.terms|join(', ') }}{% endif %}
+        {%- if r.poor %} · poor-fit signs: {{ r.poor[:3]|join(', ') }}{% endif %}</div>
+    </div>
+    <div>{{ score(r.score, 'suggestion score') }}</div>
+  </div>
+  <form method="post" action="/review/mark" class="row" style="margin-top:10px">
+    <input type="hidden" name="notice_id" value="{{ o.notice_id }}">
+    <input type="hidden" name="synthetic" value="{{ synthetic }}">
+    <select name="reason" style="width:auto; max-width:260px">
+      <option value="">Reason (optional)</option>
+      {% for d, lab in [('pursue', 'Good because'), ('investigate', 'Maybe because'), ('skip', 'Bad because')] %}
+      <optgroup label="{{ lab }}">{% for x in REASONS[d] %}<option>{{ x }}</option>{% endfor %}</optgroup>
+      {% endfor %}
+    </select>
+    <input type="text" name="reason_other" placeholder="or type your own reason (can become a rule)" style="width:auto; flex:1; min-width:180px">
+    <button class="btn good" name="decision" value="pursue">Good</button>
+    <button class="btn warn" name="decision" value="investigate">Maybe</button>
+    <button class="btn bad" name="decision" value="skip">Bad</button>
+  </form>
+</div>
+{% endfor %}
+<p class="small muted">Good = Pursue, Maybe = Investigate, Bad = Skip: the same marks as on each opportunity's page. Change one there any time.
+  Maybe marks are kept but not used for learning. {{ q.pool }} open notices were considered.</p>
+{% endblock %}

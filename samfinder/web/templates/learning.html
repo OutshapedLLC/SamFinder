@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "_macros.html" import decision %}
+{% block title %}Learning{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Learned preferences</h1>
+    <div class="muted">What the app has learned from your decisions. Active items are given to the AI as guidance and adjust the quick prescore.
+      They never change the Outshaped capabilities profile.</div></div>
+  <div class="actions"><form method="post" action="/learning/suggest"><button class="btn">Suggest terms from my decisions</button></form></div>
+</div>
+{% if msg %}<div class="notice info">{{ msg }}</div>{% endif %}
+
+<div class="card" style="margin-bottom:16px">
+  <h2>What it learned from your Good / Bad marks</h2>
+  {% if not model.ready %}
+    <p class="muted">Not learning yet: mark at least {{ settings_need }} notices Good and {{ settings_need }} Bad on the <a href="/review">Review</a> page
+      (you have {{ model.n_good }} Good, {{ model.n_bad }} Bad).</p>
+  {% else %}
+    <p class="small muted">From {{ model.n_good }} Good and {{ model.n_bad }} Bad marks, at {{ (model.strength * 100)|round|int }}% strength. These words and codes
+      move every search's ranking by up to {{ fit_weight|round|int }} points. If one is a coincidence, click <b>Ignore</b>.</p>
+    <div class="grid g2">
+      {% for title, rows in [('Points toward Good', pos), ('Points toward Bad', neg)] %}
+      <div><h3>{{ title }}</h3>
+        {% if not rows %}<p class="muted small">Nothing clear yet.</p>{% else %}<table>
+        <tr><th>Signal</th><th class="num">Good</th><th class="num">Bad</th><th class="num">Strength</th><th></th></tr>
+        {% for s in rows[:15] %}<tr><td class="small">{{ s.label }}</td><td class="num">{{ s.good }}</td><td class="num">{{ s.bad }}</td>
+          <td class="num">{{ '%+.1f'|format(s.weight) }}</td>
+          <td><form method="post" action="/learning/ignore"><input type="hidden" name="feature" value="{{ s.feature }}"><button class="btn small">Ignore</button></form></td></tr>{% endfor %}
+        </table>{% endif %}</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% set ign = prefs|selectattr('kind', 'equalto', 'fit_ignore')|list %}
+  {% if ign %}<p class="small" style="margin-top:8px">Ignored:
+    {% for p in ign %}<form method="post" action="/learning/{{ p.id }}/toggle" style="display:inline">
+      <button class="btn small" title="{{ 'Click to use it again' if p.active else 'Click to ignore again' }}">{{ fit_label(p.text) }}{{ '' if p.active else ' (in use again)' }}</button></form>{% endfor %}</p>{% endif %}
+</div>
+
+<div class="grid side">
+<div class="card">
+  <h2>Preferences <span class="count">{{ prefs|rejectattr('kind', 'equalto', 'fit_ignore')|list|length }}</span></h2>
+  {% if not prefs %}<p class="muted">Nothing yet. Mark opportunities Pursue, Investigate or Skip with a reason, and patterns show up here.</p>{% else %}
+  <table>
+    <tr><th>Kind</th><th>Text</th><th class="num">Weight</th><th>Source</th><th>Active</th><th></th></tr>
+    {% for p in prefs if p.kind != 'fit_ignore' %}
+    <tr>
+      {% set fid = 'pref' ~ p.id %}
+      <td><select name="kind" form="{{ fid }}">{% for k in ['guidance', 'term_boost', 'term_penalty'] %}<option {{ 'selected' if p.kind == k }}>{{ k }}</option>{% endfor %}</select></td>
+      <td><input type="text" name="text" form="{{ fid }}" value="{{ p.text }}"></td>
+      <td class="num"><input type="number" name="weight" form="{{ fid }}" step="0.5" min="0" max="5" value="{{ p.weight }}" style="width:70px"></td>
+      <td class="small">{{ p.source }}{% if p.evidence_count %} ({{ p.evidence_count }}×){% endif %}</td>
+      <td><select name="active" form="{{ fid }}"><option value="1" {{ 'selected' if p.active }}>yes</option><option value="0" {{ 'selected' if not p.active }}>no</option></select></td>
+      <td><form id="{{ fid }}" method="post" action="/learning/save"><input type="hidden" name="id" value="{{ p.id }}"><button class="btn small">Save</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  <h3>Add a preference</h3>
+  <form method="post" action="/learning/save" class="row">
+    <select name="kind" style="width:150px"><option>guidance</option><option>term_boost</option><option>term_penalty</option></select>
+    <input type="text" name="text" placeholder="e.g. Avoid jobs that are mostly on-site installation" style="flex:1; width:auto" required>
+    <input type="number" name="weight" value="1" step="0.5" min="0" max="5" style="width:70px">
+    <input type="hidden" name="active" value="1">
+    <button class="btn primary">Add</button>
+  </form>
+  <p class="small muted"><b>guidance</b>: a sentence the AI reads. <b>term_boost / term_penalty</b>: a word or phrase that raises or lowers the cheap prescore.
+    Suggested items start inactive until you switch them on.</p>
+</div>
+
+<div class="card">
+  <h2>Recent decisions</h2>
+  {% for d in decided %}
+  <div class="small" style="margin-bottom:6px">{{ decision(d.decision) }} <a href="/opp/{{ d.notice_id }}">{{ d.title|truncate(70) }}</a>
+    {% if d.reason %}<div class="muted">{{ d.reason }}</div>{% endif %}</div>
+  {% else %}<p class="muted">No decisions yet.</p>{% endfor %}
+</div>
+</div>
+{% endblock %}

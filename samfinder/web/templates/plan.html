@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Search plan{% endblock %}
+{% block content %}
+{% macro pairs(items, keys) -%}{% for it in items %}{% for k in keys %}{{ it[k] if it[k] is defined else '' }}{% if not loop.last %} | {% endif %}{% endfor %}
+{% endfor %}{%- endmacro %}
+<div class="head"><div><h1>Search plan</h1>
+<div class="muted">This is how the search will run. Edit anything, then run it or save it as a saved search. Nothing has been searched yet.</div></div></div>
+
+<form method="post" action="/search/run">
+<input type="hidden" name="description" value="{{ description }}">
+<input type="hidden" name="planner" value="{{ plan.planner }}">
+{% if profile %}<input type="hidden" name="profile_id" value="{{ profile.id }}">{% endif %}
+
+<div class="card" style="margin-bottom:16px">
+  <div class="row"><b>Your description</b><span class="spacer"></span><span class="badge">planned by {{ plan.planner }}</span></div>
+  <p>{{ description }}</p>
+  {% for n in plan.planner_notes %}<div class="notice warn small" style="margin:6px 0">{{ n }}</div>{% endfor %}
+  <textarea name="planner_notes" hidden>{{ plan.planner_notes|join('\n') }}</textarea>
+  <label>How the search reads your description</label>
+  <textarea name="interpretation" rows="3">{{ plan.interpretation }}</textarea>
+</div>
+
+<div class="grid g2">
+  <div class="card">
+    <h2>What qualifies</h2>
+    <label>Types of physical objects that qualify (one per line)</label>
+    <textarea name="object_types" rows="5">{{ plan.object_types|join('\n') }}</textarea>
+    <div class="grid g2">
+      <div class="field"><label>Materials (one per line)</label><textarea name="materials" rows="4">{{ plan.materials|join('\n') }}</textarea></div>
+      <div class="field"><label>Processes (one per line)</label><textarea name="processes" rows="4">{{ plan.processes|join('\n') }}</textarea></div>
+    </div>
+    <h3>Dimensions</h3>
+    <div class="grid g3">
+      <div class="field"><label>Min (inches)</label><input type="number" step="any" name="dim_min" value="{{ plan.dimensions.min_in if plan.dimensions else '' }}"></div>
+      <div class="field"><label>Max (inches)</label><input type="number" step="any" name="dim_max" value="{{ plan.dimensions.max_in if plan.dimensions else '' }}"></div>
+      <div class="field"><label>Notes</label><input type="text" name="dim_notes" value="{{ plan.dimensions.notes if plan.dimensions else '' }}"></div>
+    </div>
+    {% if plan.dimension_terms %}<p class="small muted">Equivalent sizes looked for in text (±25%): {{ plan.dimension_terms|join(', ') }}</p>{% endif %}
+    <label>Document content to examine (one per line)</label>
+    <textarea name="document_focus" rows="3">{{ plan.document_focus|join('\n') }}</textarea>
+  </div>
+
+  <div class="card">
+    <h2>Search queries <span class="count muted">({{ plan.queries|length }})</span></h2>
+    <p class="small muted">One per line: <span class="mono">query | why | source</span>. Each runs against the local catalog of every active notice, and the first ones (up to the per-run limit in Settings) also against SAM.gov's live full-text search of every active notice. A few also run as official-API title searches.</p>
+    <textarea class="code" name="queries" rows="14">{{ pairs(plan.queries, ['text','why','source']) }}</textarea>
+  </div>
+</div>
+
+<div class="grid g2" style="margin-top:16px">
+  <div class="card">
+    <h2>Related terminology <span class="count muted">({{ plan.related_terms|length }})</span></h2>
+    <p class="small muted">Synonyms and procurement wording. These count as evidence when ranking (they never exclude anything). <span class="mono">term | why | source</span></p>
+    <textarea class="code" name="related_terms" rows="12">{{ pairs(plan.related_terms, ['term','why','source']) }}</textarea>
+  </div>
+  <div class="card">
+    <h2>Proposed NAICS and PSC codes</h2>
+    <p class="small muted">Used to pull in more candidates and to boost ranking, <b>never to exclude</b>. "local" = how many active notices in your catalog carry the code. <span class="mono">code | title | why | source</span></p>
+    <label>NAICS</label>
+    <textarea class="code" name="naics" rows="6">{{ pairs(plan.naics, ['code','title','why','source']) }}</textarea>
+    <p class="small muted">{% for n in plan.naics %}{{ n.code }}: {{ n.local_count if n.local_count is defined else '?' }} local{% if not loop.last %} · {% endif %}{% endfor %}</p>
+    <label>PSC</label>
+    <textarea class="code" name="psc" rows="6">{{ pairs(plan.psc, ['code','title','why','source']) }}</textarea>
+    <p class="small muted">{% for n in plan.psc %}{{ n.code }}: {{ n.local_count if n.local_count is defined else '?' }} local{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  </div>
+</div>
+
+<div class="grid g2" style="margin-top:16px">
+  <div class="card">
+    <h2>Notice types</h2>
+    {% for code, name in NOTICE_TYPES.items() if code != 'a' %}
+    <label class="inline"><input type="checkbox" name="notice_types" value="{{ code }}" {{ 'checked' if code in plan.notice_types }}> {{ name }}</label>{% endfor %}
+    <p class="small muted">Sources Sought notices are kept by default: they reveal work before a solicitation.</p>
+    <label class="inline"><input type="checkbox" name="include_broader" value="1" {{ 'checked' if plan.include_broader }}> Include broader related categories</label>
+    <label>Broader categories considered (one per line)</label>
+    <textarea name="broader_categories" rows="3">{{ plan.broader_categories|join('\n') }}</textarea>
+    <label>Assumptions (correct anything wrong)</label>
+    <textarea name="assumptions" rows="4">{{ plan.assumptions|join('\n') }}</textarea>
+    <label>Exclude terms you stated (one per line)</label>
+    <textarea name="plan_exclude_terms" rows="2">{{ plan.exclude_terms|join('\n') }}</textarea>
+  </div>
+
+  <div class="card filters">
+    <h2>Search filters <span class="muted small">(all optional; default is broad)</span></h2>
+    <div class="grid g2">
+      <div class="field"><label>Status</label><select name="status">
+        {% for v, l in [('active','Active only'),('all','All stored'),('inactive','Inactive only')] %}<option value="{{ v }}" {{ 'selected' if (filters.status or 'active') == v }}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Place of performance states (comma)</label><input type="text" name="states" value="{{ (filters.states or [])|join(', ') }}" placeholder="MN, WI"></div>
+      <div class="field"><label>Posted from</label><input type="date" name="posted_from" value="{{ filters.posted_from or '' }}"></div>
+      <div class="field"><label>Posted to</label><input type="date" name="posted_to" value="{{ filters.posted_to or '' }}"></div>
+      <div class="field"><label>Response deadline from</label><input type="date" name="deadline_from" value="{{ filters.deadline_from or '' }}"></div>
+      <div class="field"><label>Response deadline to</label><input type="date" name="deadline_to" value="{{ filters.deadline_to or '' }}"></div>
+      <div class="field"><label>Department contains</label><input type="text" name="department" value="{{ filters.department or '' }}" placeholder="e.g. interior"></div>
+      <div class="field"><label>Agency contains</label><input type="text" name="agency" value="{{ filters.agency or '' }}" placeholder="e.g. national park"></div>
+      <div class="field"><label>Only NAICS (comma, prefixes ok)</label><input type="text" name="f_naics" value="{{ (filters.naics or [])|join(', ') }}"></div>
+      <div class="field"><label>Only PSC (comma, prefixes ok)</label><input type="text" name="f_psc" value="{{ (filters.psc or [])|join(', ') }}"></div>
+    </div>
+    <label>Set-aside (none selected = any; Ctrl+click to pick several)</label>
+    <select name="set_aside" multiple size="4">
+      <option value="NONE" {{ 'selected' if 'NONE' in (filters.set_aside or []) }}>No set-aside</option>
+      {% for c, n in SET_ASIDES.items() %}<option value="{{ c }}" {{ 'selected' if c in (filters.set_aside or []) }}>{{ n }}</option>{% endfor %}
+    </select>
+    <div class="grid g2">
+      <div class="field"><label>Must include one of (one per line)</label><textarea name="include_terms" rows="2">{{ (filters.include_terms or [])|join('\n') }}</textarea></div>
+      <div class="field"><label>Exclude if contains (one per line)</label><textarea name="exclude_terms" rows="2">{{ (filters.exclude_terms or [])|join('\n') }}</textarea></div>
+    </div>
+    <label class="inline"><input type="checkbox" name="synthetic" value="1" {{ 'checked' if filters.synthetic }}> Search the synthetic test data instead of real SAM.gov data</label>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="row">
+    <button class="btn primary" name="action" value="run">Run search</button>
+    <span class="spacer"></span>
+    <input type="text" name="profile_name" style="max-width:260px" placeholder="Saved search name" value="{{ profile.name if profile else '' }}">
+    <select name="schedule" style="max-width:150px">
+      <option value="manual" {{ 'selected' if not profile or profile.schedule == 'manual' }}>Run manually</option>
+      <option value="daily" {{ 'selected' if profile and profile.schedule == 'daily' }}>Run daily</option>
+    </select>
+    <button class="btn" name="action" value="save">{{ 'Update' if profile else 'Save' }} saved search</button>
+    <button class="btn" name="action" value="save_run">Save and run</button>
+  </div>
+</div>
+</form>
+{% endblock %}

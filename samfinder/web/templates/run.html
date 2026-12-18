@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score %}
+{% block title %}Search run {{ r.id }}{% endblock %}
+{% block content %}
+{% set m = r.metrics %}
+<div class="head"><div><h1>Search run #{{ r.id }}</h1>
+<div class="muted">{{ r.profile_name or 'One-off search' }} · {{ r.trigger }} · {{ r.started_at[:16]|replace('T',' ') }} · <b>{{ r.status }}</b></div></div>
+<div class="actions"><a class="btn primary" href="/results?run_id={{ r.id }}{{ '&synthetic=1' if r.filters.synthetic }}">Open {{ m.included or 0 }} results</a></div></div>
+<p>{{ r.description }}</p>
+
+<div class="grid g4">
+  <div class="card tight"><div class="muted small">Queries generated</div><div class="stat">{{ m.queries_generated or 0 }}</div>
+    <div class="small muted">local {{ m.queries_local_fts or 0 }} · API {{ (m.queries_api_title or 0) + (m.queries_api_sweep or 0) }}</div></div>
+  <div class="card tight"><div class="muted small">Candidates (unique)</div><div class="stat">{{ m.unique_candidates or 0 }}</div>
+    <div class="small muted">{{ m.retrieved_total_hits or 0 }} hits, {{ m.duplicates_removed or 0 }} duplicates removed</div></div>
+  <div class="card tight"><div class="muted small">AI screened (cheap model)</div><div class="stat">{{ (m.ai_screened or 0) + (m.ai_screen_cached or 0) }}</div>
+    <div class="small muted">{{ m.ai_screen_cached or 0 }} from cache · {{ m.prescored or 0 }} pre-scored for free</div></div>
+  <div class="card tight"><div class="muted small">Deep analyzed (strong model)</div><div class="stat">{{ m.deep_analyzed or 0 }}</div>
+    <div class="small muted">{{ m.deep_with_attachments or 0 }} with attachments · {{ m.deep_description_only or 0 }} description only</div></div>
+</div>
+
+<div class="grid g2" style="margin-top:16px">
+  <div class="card"><h2>Coverage and limitations</h2>
+    <ul class="tight">{% for l in r.limitations %}<li>{{ l }}</li>{% endfor %}</ul>
+    <div class="kv" style="margin-top:8px">
+      <div>Attachments read</div><div>{{ m.attachments_ok or 0 }} ok · {{ m.attachments_no_text or 0 }} no text · {{ m.attachments_restricted or 0 }} restricted · {{ m.attachments_link or 0 }} external links · {{ m.attachments_failed or 0 }} failed · {{ (m.attachments_unsupported or 0) + (m.attachments_too_large or 0) + (m.attachments_skipped or 0) }} unsupported/skipped</div>
+      <div>No description</div><div>{{ m.incomplete_no_description or 0 }} candidates (incomplete information)</div>
+      <div>Excluded by terms</div><div>{{ m.excluded_by_terms or 0 }}</div>
+      <div>Filtered by search filters</div><div>{{ m.filtered_out_by_search_filters or 0 }}</div>
+      <div>SAM.gov calls today</div><div>official API {{ m.sam_api_calls_today or 0 }}</div>
+      <div>AI usage</div><div>{{ r.ai_usage.calls or 0 }} calls · {{ r.ai_usage.inp or 0 }} input / {{ r.ai_usage.outp or 0 }} output tokens</div>
+    </div>
+    {% if r.errors %}<h3>Errors</h3><ul class="tight">{% for e in r.errors %}<li class="small">{{ e }}</li>{% endfor %}</ul>{% endif %}
+    <p class="small muted">This search is not exhaustive: it covers active notices in the local catalog plus live SAM.gov full-text results. Requirements visible only inside unread or restricted attachments can be missed.</p>
+  </div>
+  <div class="card"><h2>Search strategy used</h2>
+    <p class="small">{{ r.plan.interpretation }}</p>
+    <div class="small muted">Planned by {{ r.plan.planner }}</div>
+    <details><summary>Queries ({{ r.plan.queries|length }})</summary><div class="chips">{% for q in r.plan.queries %}<span title="{{ q.why }}">{{ q.text }}</span>{% endfor %}</div></details>
+    <details><summary>NAICS / PSC</summary><ul class="tight small">{% for n in r.plan.naics %}<li>NAICS {{ n.code }} {{ n.title }} — {{ n.why }}</li>{% endfor %}{% for n in r.plan.psc %}<li>PSC {{ n.code }} {{ n.title }} — {{ n.why }}</li>{% endfor %}</ul></details>
+    <details><summary>Assumptions</summary><ul class="tight small">{% for a in r.plan.assumptions %}<li>{{ a }}</li>{% endfor %}</ul></details>
+    <details><summary>Executed queries and counts ({{ r.queries|length }})</summary>
+      <table class="small"><tr><th>Channel</th><th>Query</th><th class="num">Results</th><th class="num">New</th><th>Error</th></tr>
+      {% for q in r.queries %}<tr><td>{{ q.channel }}</td><td>{{ q.query }}</td><td class="num">{{ q.results }}</td><td class="num">{{ q.new_records if q.new_records is not none else '' }}</td><td>{{ q.error or '' }}</td></tr>{% endfor %}</table></details>
+    <details><summary>Progress log</summary><div class="pre mono">{{ r.log|join('\n') }}</div></details>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="row"><h2 style="margin:0">Why each candidate was or wasn't included</h2><span class="spacer"></span>
+    {% for v, l in [('included','Included'),('excluded','Not included'),('all','All')] %}<a class="btn small {{ 'on' if show == v }}" href="?show={{ v }}">{{ l }}</a>{% endfor %}</div>
+  <div class="tablewrap" style="margin-top:8px"><table>
+  <tr><th class="num">Pre</th><th class="num">Screen</th><th>Opportunity</th><th>Stage reached</th><th>Why</th><th>Found by</th><th>Evidence</th></tr>
+  {% for c in cands %}<tr>
+    <td class="num">{{ score(c.prescore) }}</td><td class="num">{{ score(c.screen_score) }}</td>
+    <td><a href="/opp/{{ c.notice_id }}">{{ c.title }}</a><div class="small muted">{{ c.notice_type }} · NAICS {{ c.naics or '?' }} · PSC {{ c.psc or '?' }}</div></td>
+    <td class="small">{{ c.stage }}</td><td class="small">{{ c.reason }}</td>
+    <td class="small">{{ c.channels|join(', ') }}</td>
+    <td class="small">{% set d = c.prescore_detail %}{% if d %}
+      {% if d.title_terms %}<div>title: {{ d.title_terms[:5]|join(', ') }}</div>{% endif %}
+      {% if d.text_terms %}<div>text: {{ d.text_terms[:6]|join(', ') }}</div>{% endif %}
+      {% if d.codes %}<div>{{ d.codes|join('; ') }}</div>{% endif %}
+      {% if d.dimensions %}<div>size: {{ d.dimensions|join(', ') }}</div>{% endif %}
+      {% if d.poor_fit %}<div style="color:var(--bad)">poor fit: {{ d.poor_fit[:3]|join('; ') }}</div>{% endif %}{% endif %}</td>
+  </tr>{% endfor %}
+  </table></div>
+  {% if cands|length >= 400 %}<p class="small muted">Showing the top 400.</p>{% endif %}
+</div>
+{% endblock %}

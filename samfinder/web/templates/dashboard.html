@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_macros.html" import opp_table, score, deadline %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Dashboard</h1>
+  <div class="muted">Local catalog: {% if d.bulk %}{{ d.bulk.rows_kept }} notices from the SAM.gov extract imported {{ d.bulk.finished_at|d10 }}{% else %}not loaded yet{% endif %}
+   · Official API calls today: {{ d.api_today }} / {{ d.api_limit }}</div></div>
+  <div class="actions"><a class="btn primary" href="/search">New AI search</a></div>
+</div>
+
+{% if not d.bulk %}<div class="notice warn">The local catalog is empty. Go to <a href="/settings">Settings</a> and click <b>Download SAM.gov extract now</b> (about 1 minute), or just run a search (it downloads it first).</div>{% endif %}
+{% if not ai_on %}<div class="notice info">AI is off. Searches still work using built-in terminology and keyword/code scoring, but results are much better with an AI provider. Set one up in <a href="/settings">Settings</a>.</div>{% endif %}
+{% for r in reminders_due %}<div class="notice {{ 'warn' if r.state == 'overdue' else 'info' }}">
+  <b>Reminder:</b> {{ r.title }} — {% if r.state == 'overdue' %}overdue since {{ r.due_on }}{% else %}due {{ r.due_on }}{% endif %}.
+  <a href="/reminders">See the steps</a></div>{% endfor %}
+{% if not fit_ready %}<div class="notice info"><b>Teach it what you like:</b> mark suggestions Good or Bad on the <a href="/review">Review</a> page. Every mark improves the ranking.</div>{% endif %}
+{% for j in running %}<div class="notice info">A {{ j.kind }} job is running: {{ j.message }} <a href="/jobs/{{ j.id }}">view</a></div>{% endfor %}
+
+<div class="grid g2">
+  <div class="card"><h2>Newly discovered <span class="count">({{ d.new_count }})</span></h2>{{ opp_table(d.new, compact=True) }}
+    {% if d.new_count > 10 %}<p><a href="/results?seen=new">All {{ d.new_count }} new →</a></p>{% endif %}</div>
+  <div class="card"><h2>Highest scoring</h2>{{ opp_table(d.top, compact=True) }}<p><a href="/results?min_score=50">More →</a></p></div>
+  <div class="card"><h2>Deadlines within {{ d.deadline_days }} days</h2>{{ opp_table(d.soon, compact=True) }}</div>
+  <div class="card"><h2>Pursue</h2>{{ opp_table(d.pursue, compact=True) }}</div>
+  <div class="card"><h2>Investigate</h2>{{ opp_table(d.investigate, compact=True) }}</div>
+  <div class="card"><h2>Recent changes to tracked opportunities</h2>
+    {% if not d.changes %}<p class="muted">None.</p>{% else %}<table>
+    {% for c in d.changes %}<tr><td class="small muted">{{ c.detected_at|d10 }}</td><td><a href="/opp/{{ c.notice_id }}">{{ c.title }}</a>
+      <div class="small muted">{{ c.changes.keys()|join(', ') }}</div></td></tr>{% endfor %}</table>{% endif %}</div>
+</div>
+
+<div class="grid g2" style="margin-top:16px">
+  <div class="card"><h2>Search activity</h2>
+    {% if not d.runs %}<p class="muted">No searches yet.</p>{% else %}<table>
+    <tr><th>When</th><th>Search</th><th class="num">Candidates</th><th class="num">AI screened</th><th class="num">Deep</th><th class="num">Results</th><th>Status</th></tr>
+    {% for r in d.runs %}<tr><td class="small">{{ r.started_at[:16]|replace('T',' ') }}</td>
+      <td><a href="/runs/{{ r.id }}">{{ r.profile_name or (r.description or '')[:60] }}</a> <span class="muted small">{{ r.trigger }}</span></td>
+      <td class="num">{{ r.metrics.unique_candidates or 0 }}</td><td class="num">{{ (r.metrics.ai_screened or 0) + (r.metrics.ai_screen_cached or 0) }}</td>
+      <td class="num">{{ r.metrics.deep_analyzed or 0 }}</td><td class="num">{{ r.metrics.included or 0 }}</td><td class="small">{{ r.status }}</td></tr>{% endfor %}
+    </table>{% endif %}</div>
+  <div class="card"><h2>Saved searches</h2>
+    {% if not profiles %}<p class="muted">None yet. Describe what you can make on the <a href="/search">AI Search</a> page and save it.</p>{% else %}<table>
+    {% for p in profiles %}<tr><td><a href="/search?profile={{ p.id }}">{{ p.name }}</a> <span class="badge">{{ p.schedule }}</span></td>
+      <td class="num small">{{ p.result_count }} found</td><td class="small muted">{% if p.last_run %}last run {{ p.last_run.started_at|d10 }}{% endif %}</td>
+      <td><form method="post" action="/profiles/{{ p.id }}/run"><button class="btn small">Run</button></form></td></tr>{% endfor %}
+    </table>{% endif %}</div>
+</div>
+{% endblock %}

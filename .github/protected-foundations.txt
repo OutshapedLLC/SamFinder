@@ -1,0 +1,6 @@
+# Protected foundations (AGENTS.md §13).
+# A pull request that changes any path below needs Karl's approval of a foundation change request first.
+# One path prefix per line. Keep this list in step with AGENTS.md §13 and docs/ARCHITECTURE.md.
+# Empty until the foundations exist. Add paths as each foundation is built, for example:
+#   src/backend/<App>.Platform/Data/
+#   src/frontend/src/ui/

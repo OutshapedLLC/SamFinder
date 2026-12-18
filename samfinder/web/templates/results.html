@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score, deadline, decision %}
+{% block title %}Opportunities{% endblock %}
+{% block content %}
+{% macro sel(name, options, label) -%}
+<div class="field"><label>{{ label }}</label><select name="{{ name }}"><option value="">Any</option>
+{% for v, l in options %}<option value="{{ v }}" {{ 'selected' if qp.get(name) == v }}>{{ l }}</option>{% endfor %}</select></div>
+{%- endmacro %}
+{% macro txt(name, label, ph='') -%}
+<div class="field"><label>{{ label }}</label><input type="text" name="{{ name }}" value="{{ qp.get(name, '') }}" placeholder="{{ ph }}"></div>
+{%- endmacro %}
+
+<div class="head"><div><h1>Opportunities</h1>
+<div class="muted">{{ total }} match. These filters only read the local database; changing them never calls SAM.gov.</div></div>
+<div class="actions"><a class="btn" href="/results/export.csv?{{ qs }}">Export CSV</a><a class="btn" href="/results/export.xlsx?{{ qs }}">Export Excel</a></div></div>
+
+<form class="card filters" method="get" action="/results">
+  {% set MORE = ['min_confidence', 'object_type', 'material', 'process', 'min_value', 'agency', 'state', 'notice_type', 'naics', 'psc',
+                  'prime', 'subcontract', 'delivery', 'seen', 'analysis', 'profile_id'] %}
+  <div class="grid gauto">
+    {{ txt('q', 'Search title / description / sol #') }}
+    <div class="field"><label>Min score</label><input type="number" name="min_score" value="{{ qp.get('min_score','') }}" min="0" max="100"></div>
+    <div class="field"><label>Manufacturing category</label><select name="category"><option value="">Any</option>
+      {% for c in CATEGORIES %}<option {{ 'selected' if qp.get('category') == c }}>{{ c }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Deadline within (days)</label><input type="number" name="deadline_within" value="{{ qp.get('deadline_within','') }}"></div>
+    {{ sel('decision', [('pursue','Pursue'),('investigate','Investigate'),('skip','Skip'),('saved','Saved'),('none','No decision')], 'Decision') }}
+    <div class="field"><label>Sort by</label><select name="sort">
+      {% for v, l in [('score','Score'),('deadline','Deadline'),('posted','Posted'),('value','Estimated value'),('title','Title'),('agency','Agency')] %}<option value="{{ v }}" {{ 'selected' if qp.get('sort', 'score') == v }}>{{ l }}</option>{% endfor %}</select></div>
+  </div>
+  {% set more_on = [] %}{% for k in MORE if qp.get(k) %}{% set _ = more_on.append(k) %}{% endfor %}
+  <details {{ 'open' if more_on }}>
+  <summary class="small">More filters</summary>
+  <div class="grid gauto">
+    <div class="field"><label>Min AI confidence</label><input type="number" name="min_confidence" value="{{ qp.get('min_confidence','') }}" min="0" max="100"></div>
+    {{ txt('object_type', 'Physical object type', 'e.g. dome, shell') }}
+    {{ txt('material', 'Material', 'e.g. fiberglass') }}
+    {{ txt('process', 'Manufacturing process', 'e.g. cnc') }}
+    <div class="field"><label>Min estimated value ($)</label><input type="number" name="min_value" value="{{ qp.get('min_value','') }}"></div>
+    {{ txt('agency', 'Agency contains') }}
+    {{ txt('state', 'Place of performance state', 'e.g. MN') }}
+    <div class="field"><label>Notice type</label><select name="notice_type"><option value="">Any</option>
+      {% for t in ['Sources Sought','Presolicitation','Solicitation','Combined Synopsis/Solicitation','Special Notice','Modification/Amendment/Cancel'] %}<option {{ 'selected' if qp.get('notice_type') == t }}>{{ t }}</option>{% endfor %}</select></div>
+    {{ txt('naics', 'NAICS (starts with)') }}
+    {{ txt('psc', 'PSC (starts with)') }}
+    {{ sel('prime', [('high','High'),('medium','Medium'),('low','Low'),('none','None')], 'Prime contract potential') }}
+    {{ sel('subcontract', [('high','High'),('medium','Medium'),('low','Low'),('none','None')], 'Subcontract potential') }}
+    {{ sel('delivery', [('direct','Direct capability'),('hybrid','Hybrid'),('partner','Partner'),('unverified','Unverified'),('poor_fit','Poor fit')], 'Direct vs partner') }}
+    {{ sel('seen', [('new','New (not opened)'),('seen','Previously seen')], 'New vs seen') }}
+    {{ sel('analysis', [('deep_docs','Deep, attachments analyzed'),('deep_desc','Deep, description only'),('screened','AI screened only'),('none','Not AI analyzed')], 'Analysis') }}
+    <div class="field"><label>Saved search</label><select name="profile_id"><option value="">Any</option>
+      {% for p in profiles %}<option value="{{ p.id }}" {{ 'selected' if qp.get('profile_id') == p.id|string }}>{{ p.name }}</option>{% endfor %}</select></div>
+  </div>
+  </details>
+  {% if qp.get('run_id') %}<input type="hidden" name="run_id" value="{{ qp.get('run_id') }}"><div class="small muted">Showing results of run #{{ qp.get('run_id') }} · <a href="/results">clear</a></div>{% endif %}
+  <div class="row" style="margin-top:10px">
+    <label class="inline"><input type="checkbox" name="changed" value="1" {{ 'checked' if qp.get('changed') }}> Changed only</label>
+    <label class="inline"><input type="checkbox" name="show_expired" value="1" {{ 'checked' if qp.get('show_expired') }}> Include past deadlines</label>
+    <label class="inline"><input type="checkbox" name="synthetic" value="1" {{ 'checked' if qp.get('synthetic') }}> Synthetic test data</label>
+    <span class="spacer"></span>
+    <a class="btn" href="/results">Reset</a><button class="btn primary">Apply filters</button>
+  </div>
+</form>
+
+<div class="row" style="margin:10px 0">
+  <span class="muted small">Saved filters:</span>
+  {% for s in saved %}<a class="badge" href="/results?{{ s.filters_json }}">{{ s.name }}</a>
+    <form method="post" action="/results/delete-filter/{{ s.id }}" style="display:inline"><button class="btn small" title="Delete">×</button></form>{% endfor %}
+  <form method="post" action="/results/save-filter" class="row"><input type="hidden" name="qs" value="{{ qs }}">
+    <input type="text" name="name" placeholder="Name these filters" style="width:180px"><button class="btn small">Save filters</button></form>
+</div>
+
+<div class="card" style="padding:0">
+<div class="tablewrap"><table>
+<tr><th class="num">Score</th><th>Opportunity</th><th>Agency</th><th>Deadline</th><th>Est. value</th><th>Category</th><th>Prime / Sub</th><th>Analysis</th><th>Decision</th></tr>
+{% for r in rows %}
+<tr>
+  <td class="num">{{ score(r.score, r.score_kind) }}</td>
+  <td><a class="title" href="/opp/{{ r.notice_id }}">{{ r.title }}</a>
+    {% if not r.user_seen %}<span class="badge b-new">new</span>{% endif %}
+    {% if r.change_flag %}<span class="badge b-changed">changed</span>{% endif %}
+    {% if r.related_count %}<span class="badge" title="Other notices with the same solicitation number are in this list">+{{ r.related_count }} related</span>{% endif %}
+    <div class="small muted">{{ r.notice_type }} · NAICS {{ r.naics or '?' }} · PSC {{ r.psc or '?' }}{% if r.set_aside %} · {{ r.set_aside }}{% endif %}</div></td>
+  <td class="small">{{ r.subtier or r.department or '' }}{% if r.pop_state %}<div class="muted">{{ r.pop_city or '' }} {{ r.pop_state }}</div>{% endif %}</td>
+  <td class="small nowrap">{{ deadline(r.response_deadline) }}</td>
+  <td class="small">{% if r.est_value_text and r.est_value_basis != 'unknown' %}{{ r.est_value_text }} <span class="badge b-{{ r.est_value_basis }}">{{ r.est_value_basis }}</span>{% else %}<span class="muted">unknown</span>{% endif %}</td>
+  <td class="small">{{ r.category or '' }}</td>
+  <td class="small">{{ r.prime or '–' }} / {{ r.subcontract or '–' }}</td>
+  <td class="small">{{ r.score_kind }}{% if r.attachments_reviewed %} + docs{% endif %}{% if r.confidence is not none %}<div class="muted">conf. {{ '%.0f'|format(r.confidence) }}</div>{% endif %}</td>
+  <td>{{ decision(r.decision) }}{% if r.saved %} <span class="badge">saved</span>{% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="9" class="muted">Nothing matches. Run a search on the AI Search page, or loosen the filters.</td></tr>
+{% endfor %}
+</table></div></div>
+{% if total > per %}<div class="row" style="margin-top:10px">
+  {% if page > 1 %}<a class="btn small" href="?{{ qs }}&page={{ page - 1 }}">← Previous</a>{% endif %}
+  <span class="muted small">Page {{ page }} of {{ ((total - 1) // per) + 1 }}</span>
+  {% if page * per < total %}<a class="btn small" href="?{{ qs }}&page={{ page + 1 }}">Next →</a>{% endif %}</div>{% endif %}
+<p class="small muted">Score basis: <b>deep</b> = full AI analysis (with or without attachments) · <b>screened</b> = cheap AI screen of title and description · <b>pre-score</b> = keyword/code evidence only. Related notices share a solicitation number.</p>
+{% endblock %}

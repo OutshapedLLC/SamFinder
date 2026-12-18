@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Reminders{% endblock %}
+{% block content %}
+<div class="head">
+  <div><h1>Reminders</h1>
+    <div class="muted">Things to do outside the app, with the steps. Due reminders also show on the Dashboard.
+      Click <b>Done</b> when finished; repeating ones move to their next date.</div></div>
+</div>
+{% if msg %}<div class="notice info">{{ msg }}</div>{% endif %}
+
+{% for r in items %}
+<div class="card" style="margin-bottom:12px{{ '; opacity:.6' if not r.active }}">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">{{ r.title }}</h2>
+    <div class="row">
+      {% if not r.active %}<span class="badge">closed {{ r.last_done_on or '' }}</span>
+      {% elif r.state == 'overdue' %}<span class="badge b-skip">overdue since {{ r.due_on }}</span>
+      {% elif r.state == 'due' %}<span class="badge b-investigate">due {{ r.due_on }} ({{ r.days_left }}d)</span>
+      {% elif r.state == 'later' %}<span class="badge">next: {{ r.due_on }}</span>
+      {% else %}<span class="badge">no date yet</span>{% endif %}
+      {% if r.active %}<form method="post" action="/reminders/{{ r.id }}/done"><button class="btn good small">Done</button></form>{% endif %}
+    </div>
+  </div>
+  <div style="margin:10px 0 6px">
+    {% for s in r.steps_list %}<div style="margin-bottom:4px">{{ s|linkify }}</div>{% endfor %}
+  </div>
+  <div class="small muted">{% if r.repeat_days %}Repeats every {{ r.repeat_days }} days.{% else %}One time.{% endif %}
+    {% if r.last_done_on %} Last done {{ r.last_done_on }}.{% endif %} Shows on the Dashboard {{ r.lead_days }} day(s) before it's due.</div>
+  <details style="margin-top:8px"><summary class="small">Edit</summary>
+    <form method="post" action="/reminders/save" class="grid gauto" style="margin-top:8px">
+      <input type="hidden" name="id" value="{{ r.id }}">
+      <label class="field">Title<input type="text" name="title" value="{{ r.title }}"></label>
+      <label class="field">Due date<input type="date" name="due_on" value="{{ r.due_on or '' }}"></label>
+      <label class="field">Repeat every (days, empty = one time)<input type="number" name="repeat_days" min="1" value="{{ r.repeat_days or '' }}"></label>
+      <label class="field">Show this many days early<input type="number" name="lead_days" min="0" value="{{ r.lead_days }}"></label>
+      <label class="field">Active<select name="active"><option value="1" {{ 'selected' if r.active }}>yes</option><option value="0" {{ 'selected' if not r.active }}>no</option></select></label>
+      <label class="field" style="grid-column:1/-1">Steps (one per line)<textarea name="steps" rows="6">{{ r.steps }}</textarea></label>
+      <div><button class="btn primary">Save</button></div>
+    </form>
+  </details>
+</div>
+{% endfor %}
+
+<div class="card"><h2>New reminder</h2>
+  <form method="post" action="/reminders/save" class="grid gauto">
+    <label class="field">Title<input type="text" name="title" placeholder="e.g. Renew business license"></label>
+    <label class="field">Due date<input type="date" name="due_on"></label>
+    <label class="field">Repeat every (days, empty = one time)<input type="number" name="repeat_days" min="1"></label>
+    <label class="field">Show this many days early<input type="number" name="lead_days" min="0" value="7"></label>
+    <label class="field" style="grid-column:1/-1">Steps (one per line)<textarea name="steps" rows="4"></textarea></label>
+    <div><button class="btn primary">Add</button></div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% macro score(v, kind=None) -%}
+<span class="score {{ v|score_class }}" title="{{ kind or '' }}">{{ '%.0f'|format(v) if v is not none else '–' }}</span>
+{%- endmacro %}
+
+{% macro deadline(v) -%}
+{% set dl = v|days_left %}
+{% if v %}<span class="{{ 'due-soon' if dl is not none and dl <= 7 }}">{{ v|d10 }}</span>{% if dl is not none %} <span class="muted small">({{ dl }}d)</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}
+{%- endmacro %}
+
+{% macro decision(d) -%}
+{% if d %}<span class="badge b-{{ d }}">{{ d|capitalize }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro opp_table(rows, compact=False) -%}
+{% if not rows %}<p class="muted">None.</p>{% else %}
+<div class="tablewrap"><table>
+<tr><th class="num">Score</th><th>Opportunity</th><th>Deadline</th>{% if not compact %}<th>Category</th><th>Prime / Sub</th><th>Analysis</th>{% endif %}<th>Decision</th></tr>
+{% for r in rows %}
+<tr>
+  <td class="num">{{ score(r.score, r.score_kind) }}</td>
+  <td><a class="title" href="/opp/{{ r.notice_id }}">{{ r.title }}</a>
+    {% if not r.user_seen %}<span class="badge b-new">new</span>{% endif %}
+    {% if r.change_flag %}<span class="badge b-changed">changed</span>{% endif %}
+    {% if r.is_synthetic %}<span class="badge b-synth">synthetic</span>{% endif %}
+    <div class="muted small">{{ r.subtier or r.department or '' }} · {{ r.notice_type or '' }}</div></td>
+  <td>{{ deadline(r.response_deadline) }}</td>
+  {% if not compact %}
+  <td class="small">{{ r.category or '' }}</td>
+  <td class="small">{{ r.prime or '–' }} / {{ r.subcontract or '–' }}</td>
+  <td class="small">{{ r.score_kind }}{% if r.attachments_reviewed %} + docs{% endif %}</td>
+  {% endif %}
+  <td>{{ decision(r.decision) }}</td>
+</tr>
+{% endfor %}
+</table></div>
+{% endif %}
+{%- endmacro %}

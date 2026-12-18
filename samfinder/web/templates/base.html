@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{% block title %}SamFinder{% endblock %} · Outshaped</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+{% set path = request.url.path %}
+<header class="top">
+  <span class="brand">SamFinder</span>
+  <nav>
+    <a href="/" class="{{ 'on' if path == '/' }}">Dashboard</a>
+    <a href="/search" class="{{ 'on' if path.startswith('/search') or path.startswith('/profiles') }}">AI Search</a>
+    <a href="/results" class="{{ 'on' if path.startswith('/results') or path.startswith('/opp') }}">Opportunities</a>
+    <a href="/review" class="{{ 'on' if path.startswith('/review') }}">Review</a>
+    <a href="/learning" class="{{ 'on' if path.startswith('/learning') }}">Learning</a>
+    <a href="/reminders" class="{{ 'on' if path.startswith('/reminders') }}">Reminders</a>
+    <a href="/settings" class="{{ 'on' if path.startswith('/settings') }}">Settings</a>
+  </nav>
+  <span class="right">{% if ai_on %}AI on{% else %}AI off: <a href="/settings" style="color:#ffd27a">set up</a>{% endif %}</span>
+</header>
+<main>
+{% if synthetic_mode %}<div class="notice synth"><b>Synthetic test data.</b> These records are made-up examples for testing, not real SAM.gov opportunities.</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

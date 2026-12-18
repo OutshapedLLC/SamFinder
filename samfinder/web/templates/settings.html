@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% macro field(k) -%}
+{% set CHOICES = {'ai_provider': ['none', 'anthropic', 'openai_compatible'], 'ai_effort_screen': ['low', 'medium', 'high'],
+                  'ai_effort_deep': ['low', 'medium', 'high', 'xhigh', 'max']} %}
+{% set typ = defs[k][1] %}{% set v = s[k] %}
+{% set nice = (k|replace('_', ' ')|capitalize ~ ' ')|replace('Ai ', 'AI ')|replace('Api ', 'API ')|replace(' url ', ' URL ')|replace('Smtp ', 'SMTP ')|replace('Http ', 'HTTP ')|replace(' mb ', ' MB ')|replace('W ', 'Weight: ')|trim %}
+<div class="field">
+  {% if typ == 'bool' %}
+    <input type="hidden" name="has_{{ k }}" value="1">
+    <label class="inline" style="margin-top:10px"><input type="checkbox" name="{{ k }}" value="1" {{ 'checked' if v }}> {{ nice }}</label>
+  {% else %}
+    <label for="f_{{ k }}">{{ nice }}</label>
+    {% if k in CHOICES %}
+      <select id="f_{{ k }}" name="{{ k }}">{% for c in CHOICES[k] %}<option {{ 'selected' if v == c }}>{{ c }}</option>{% endfor %}</select>
+    {% else %}
+      <input id="f_{{ k }}" type="{{ 'number' if typ in ('int', 'float') else 'text' }}" {% if typ == 'float' %}step="any"{% endif %} name="{{ k }}" value="{{ v }}">
+    {% endif %}
+  {% endif %}
+  <div class="small muted">{{ defs[k][2] }}</div>
+</div>
+{%- endmacro %}
+
+{% block content %}
+{% set GROUPS = [
+  ('AI provider', ['ai_provider', 'ai_planner_model', 'ai_screen_model', 'ai_deep_model', 'ai_effort_screen', 'ai_effort_deep', 'openai_base_url', 'ai_timeout']),
+  ('Sources', ['bulk_enabled', 'bulk_url', 'bulk_max_age_hours', 'bulk_keep_inactive', 'api_enabled', 'api_base_url', 'api_daily_limit',
+               'api_sweep_days', 'api_title_queries', 'http_timeout', 'http_retries']),
+  ('Search pipeline (cost control)', ['candidate_limit', 'prescore_min', 'screen_limit', 'screen_batch_size', 'screen_desc_chars', 'deep_threshold',
+               'deep_limit', 'deep_doc_chars', 'attachment_max_mb', 'attachments_per_notice', 'doc_index_daily_limit', 'include_threshold', 'reanalyze_on_change']),
+  ('Learning from your marks', ['fit_enabled', 'fit_weight', 'fit_min_marks_each', 'fit_full_strength_marks', 'fit_min_feature_count', 'reason_rule_weight', 'review_batch']),
+  ('Score weights', ['w_capability', 'w_commercial', 'w_profit', 'w_delivery', 'w_eligibility', 'cap_below_capability', 'cap_margin']),
+  ('Daily schedule and summary', ['schedule_time', 'summary_min_score', 'summary_include_new', 'summary_include_changes', 'summary_include_deadlines',
+               'summary_deadline_days', 'smtp_enabled', 'smtp_host', 'smtp_port', 'smtp_user', 'smtp_to']),
+] %}
+{% set grouped = [] %}{% for g in GROUPS %}{% for k in g[1] %}{% set _ = grouped.append(k) %}{% endfor %}{% endfor %}
+{% set others = defs.keys()|reject('in', grouped)|list %}
+<div class="head"><div><h1>Settings</h1><div class="muted">Everything here is stored in the local database with change history. Keys are stored in Windows Credential Manager, never in files.</div></div></div>
+{% if msg %}<div class="notice info">{{ msg }}</div>{% endif %}
+
+<div class="grid g2">
+  <div class="card">
+    <h2>Keys</h2>
+    {% set LABELS = {'sam_api_key': ('SAM.gov API key', 'SAM.gov → sign in → your name (top right) → Account Details → API Key. Optional: the catalog search works without it. Needed to read attachments and to pick up notices newer than the daily extract.'),
+                     'anthropic_api_key': ('Anthropic (Claude) API key', 'console.anthropic.com → API Keys. Needed when AI provider = anthropic.'),
+                     'openai_api_key': ('OpenAI-compatible API key', 'Needed when AI provider = openai_compatible (OpenAI). Leave empty for Ollama or LM Studio.'),
+                     'smtp_password': ('Email (SMTP) password', 'Only if you want the daily summary emailed.')} %}
+    {% for name, (label, help) in LABELS.items() %}
+    <form method="post" action="/settings/secret" style="margin-bottom:10px">
+      <input type="hidden" name="name" value="{{ name }}">
+      <label for="sec_{{ name }}">{{ label }} {% if secrets[name] %}<span class="badge b-pursue">set</span>{% else %}<span class="badge">not set</span>{% endif %}</label>
+      <div class="row"><input id="sec_{{ name }}" type="password" name="value" autocomplete="off" placeholder="{{ 'Paste a new value to replace it' if secrets[name] else 'Paste key here' }}" style="flex:1; width:auto">
+        <button class="btn small">Save</button></div>
+      <div class="small muted">{{ help }}</div>
+    </form>
+    {% if secrets[name] %}<form method="post" action="/settings/secret" style="margin:-6px 0 10px"><input type="hidden" name="name" value="{{ name }}"><input type="hidden" name="value" value=""><button class="btn small bad">Remove</button></form>{% endif %}
+    {% endfor %}
+    <div class="row">
+      <form method="post" action="/settings/test-ai"><button class="btn">Test AI</button></form>
+      <form method="post" action="/settings/test-sam"><button class="btn" {% if not secrets.sam_api_key %}disabled{% endif %}>Test SAM.gov key (uses 1 call)</button></form>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Data and automation</h2>
+    <div class="kv">
+      <div>Opportunities stored</div><div>{{ '{:,}'.format(counts.total or 0) }}{% if counts.synth %} ({{ counts.synth }} synthetic){% endif %}</div>
+      <div>Attachments indexed</div><div>{{ '{:,}'.format(counts.docs_indexed or 0) }} notices</div>
+      <div>Last catalog import</div><div>{% if bulk %}{{ bulk.started_at|d10 }} · {{ bulk.status }} · {{ '{:,}'.format(bulk.rows_kept or 0) }} kept, {{ '{:,}'.format(bulk.rows_skipped or 0) }} skipped{% if bulk_age is not none %} ({{ '%.0f'|format(bulk_age) }} h old){% endif %}{% else %}never{% endif %}</div>
+      <div>SAM.gov API today</div><div>{{ api_today }} of {{ s.api_daily_limit }} calls</div>
+      <div>Daily task</div><div class="small">{{ task }}</div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <form method="post" action="/settings/job/bulk"><button class="btn">Refresh catalog now</button></form>
+      <form method="post" action="/settings/job/index"><button class="btn">Index attachments now</button></form>
+      <form method="post" action="/settings/job/daily"><button class="btn">Run daily automation now</button></form>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <form method="post" action="/settings/task"><input type="hidden" name="op" value="install"><button class="btn primary">Install daily Windows task</button></form>
+      <form method="post" action="/settings/task"><input type="hidden" name="op" value="remove"><button class="btn">Remove task</button></form>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <form method="post" action="/settings/backup"><button class="btn">Back up database</button></form>
+      <form method="post" action="/settings/summary"><button class="btn">Build today's summary</button></form>
+      <form method="post" action="/settings/synthetic"><button class="btn">Load synthetic test data</button></form>
+    </div>
+    {% if summaries %}
+    <h3>Recent summaries</h3>
+    {% for x in summaries %}<div class="small">{{ x.created_at|d10 }} · {{ x.items }} items{% if x.emailed %} · emailed{% endif %}{% if x.error %} · <span class="due-soon">{{ x.error }}</span>{% endif %}
+      {% if x.path %} · <a href="/summary/{{ x.path.replace('\\', '/').split('/')[-1] }}">open</a>{% endif %}</div>{% endfor %}
+    {% endif %}
+  </div>
+</div>
+
+<form method="post" action="/settings" style="margin-top:16px">
+  <div class="grid g2">
+  {% for title, keys in GROUPS %}
+    <div class="card"><h2>{{ title }}</h2>
+      <div class="grid g2" style="gap:4px 14px">{% for k in keys if k in defs %}{{ field(k) }}{% endfor %}</div></div>
+  {% endfor %}
+  {% if others %}
+    <div class="card"><h2>Other</h2><div class="grid g2" style="gap:4px 14px">{% for k in others %}{{ field(k) }}{% endfor %}</div></div>
+  {% endif %}
+  </div>
+  <p><button class="btn primary">Save settings</button></p>
+</form>
+
+{% if ai_usage %}
+<div class="card">
+  <h2>AI usage</h2>
+  <table><tr><th>Day</th><th>Purpose</th><th>Model</th><th class="num">Calls</th><th class="num">Input tokens</th><th class="num">Output tokens</th></tr>
+  {% for u in ai_usage %}<tr><td>{{ u.day }}</td><td>{{ u.purpose }}</td><td>{{ u.model }}</td><td class="num">{{ u.calls }}</td>
+    <td class="num">{{ '{:,}'.format(u.inp or 0) }}</td><td class="num">{{ '{:,}'.format(u.outp or 0) }}</td></tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}AI Search{% endblock %}
+{% block content %}
+<div class="head"><div><h1>AI Search</h1>
+<div class="muted">Describe what Outshaped could make, in plain words. You don't need government terms or codes. You'll see and can edit the search plan before anything runs.</div></div></div>
+
+<div class="grid side">
+  <div>
+    <form class="card" method="post" action="/search/plan">
+      {% if profile %}<input type="hidden" name="profile_id" value="{{ profile.id }}">
+      <div class="notice info">Editing saved search <b>{{ profile.name }}</b> ({{ profile.schedule }}).
+        <a href="/profiles/{{ profile.id }}/edit">Open its current plan without re-planning</a></div>{% endif %}
+      <textarea class="big" name="description" id="desc" required placeholder="e.g. Find projects that need some kind of cover, cap, dome, housing or enclosure about 4-8 feet in diameter and 1 foot tall. Material doesn't matter.">{{ profile.description if profile else '' }}</textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary">Preview search plan</button>
+        <span class="muted small">{% if ai_on %}The AI will interpret your description (one planning call).{% else %}AI is off: the built-in terminology lexicon will build the plan.{% endif %}</span>
+      </div>
+    </form>
+
+    <div class="card" style="margin-top:16px"><h2>Search history</h2>
+      {% if not runs %}<p class="muted">No searches yet.</p>{% else %}
+      <table><tr><th>When</th><th>Search</th><th class="num">Candidates</th><th class="num">Results</th><th>Status</th></tr>
+      {% for r in runs %}<tr><td class="small">{{ r.started_at[:16]|replace('T',' ') }}</td>
+        <td><a href="/runs/{{ r.id }}">{{ r.profile_name or (r.description or '')[:80] }}</a> <span class="muted small">{{ r.trigger }}</span></td>
+        <td class="num">{{ r.metrics.unique_candidates or 0 }}</td><td class="num">{{ r.metrics.included or 0 }}</td><td class="small">{{ r.status }}</td></tr>{% endfor %}
+      </table>{% endif %}
+    </div>
+  </div>
+
+  <div>
+    <div class="card"><h2>Saved searches</h2>
+      {% if not profiles %}<p class="muted small">Save a search from its plan page. Each saved search keeps its own description, plan, filters, schedule and result history.</p>{% endif %}
+      {% for p in profiles %}
+      <div style="padding:6px 0;border-bottom:1px solid var(--line)">
+        <div class="row"><a href="/search?profile={{ p.id }}"><b>{{ p.name }}</b></a><span class="badge">{{ p.schedule }}</span><span class="spacer"></span>
+          <form method="post" action="/profiles/{{ p.id }}/run"><button class="btn small">Run</button></form></div>
+        <div class="small muted">{{ p.result_count }} found{% if p.last_run %} · last run {{ p.last_run.started_at|d10 }}{% endif %} ·
+          <a href="/results?profile_id={{ p.id }}">results</a> · <a href="/profiles/{{ p.id }}/edit">edit plan</a></div>
+      </div>{% endfor %}
+    </div>
+    <div class="card examples" style="margin-top:16px"><h2>Examples</h2>
+      {% for e in examples %}<button type="button" onclick="document.getElementById('desc').value=this.textContent.trim()">{{ e }}</button>{% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

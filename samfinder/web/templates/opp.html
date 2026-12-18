@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score, deadline, decision %}
+{% block title %}{{ o.title or o.notice_id }}{% endblock %}
+{% macro basis(b) -%}{% set BASIS_CLASS = {'documented': 'b-fact', 'inferred': 'b-inferred', 'estimated': 'b-estimated', 'unknown': 'b-unknown'} %}<span class="badge {{ BASIS_CLASS.get(b, 'b-unknown') }}">{{ b or 'unknown' }}</span>{%- endmacro %}
+{% block content %}
+{% set dr = o.deep.result if o.deep else None %}
+{% set sr = o.screen.result if o.screen else None %}
+{% set dec = o.decision or {} %}
+
+<div class="head">
+  <div style="min-width:0">
+    <h1>{{ o.title or '(no title)' }}</h1>
+    <div class="muted">{{ o.department or '' }}{% if o.subtier %} · {{ o.subtier }}{% endif %}{% if o.office %} · {{ o.office }}{% endif %}</div>
+    <div class="row" style="margin-top:6px">
+      {% if o.deep %}{{ score(o.deep.overall_score, 'deep') }} <span class="small muted">full analysis</span>
+      {% elif o.screen %}{{ score(o.screen.overall_score, 'screen') }} <span class="small muted">quick AI screen</span>
+      {% else %}<span class="small muted">Not analyzed by AI yet</span>{% endif %}
+      {{ decision(dec.decision) }}
+      {% if dec.saved %}<span class="badge b-new">saved</span>{% endif %}
+      {% if o.is_synthetic %}<span class="badge b-synth">synthetic</span>{% endif %}
+      <span class="badge">{{ o.notice_type or 'notice' }}</span>
+      {% if o.active and o.active|lower in ('no', 'false', '0') %}<span class="badge b-changed">inactive</span>{% endif %}
+    </div>
+  </div>
+  <div class="actions">
+    {% if not o.is_synthetic %}<a class="btn" href="{{ o.ui_link or ('https://sam.gov/opp/' ~ o.notice_id ~ '/view') }}" target="_blank" rel="noopener">Open on SAM.gov</a>{% endif %}
+    <form method="post" action="/opp/{{ o.notice_id }}/reanalyze">
+      <button class="btn" {% if not ai_on %}disabled title="Set up an AI provider in Settings first"{% endif %}>{{ 'Reanalyze' if o.deep else 'Analyze with documents' }}</button>
+    </form>
+  </div>
+</div>
+
+<div class="grid side">
+<div class="grid" style="align-content:start">
+
+  {# ---------------------------------------------------- AI analysis #}
+  {% if dr %}
+  <div class="card">
+    <h2>AI analysis</h2>
+    <p class="small muted">{{ o.deep.evidence_basis }} · {{ o.deep.provider }} / {{ o.deep.model }} · {{ o.deep.created_at|d10 }}.
+      Recommendation: <b>{{ dr.recommendation|capitalize }}</b>.</p>
+    {% if not o.deep.attachments_reviewed %}<div class="notice warn small">Evaluated from the description only. Attachments were not read (see Documents for why).</div>{% endif %}
+    <p>{{ dr.summary }}</p>
+    <h3>What the government needs</h3>
+    <p>{{ dr.government_need }}</p>
+
+    <h3>Physical items</h3>
+    {% if dr.physical_items %}
+    <div class="tablewrap"><table>
+      <tr><th>Item</th><th>Dimensions</th><th>Materials</th><th>Qty</th><th>Use</th><th>Basis</th></tr>
+      {% for it in dr.physical_items %}
+      <tr><td><b>{{ it.item }}</b>{% if it.evidence %}<div class="small muted">{{ it.evidence }}</div>{% endif %}</td>
+        <td>{{ it.dimensions or '—' }}</td><td>{{ it.materials or '—' }}</td><td>{{ it.quantity or '—' }}</td>
+        <td class="small">{{ it.intended_use }}</td><td>{{ basis(it.basis) }}</td></tr>
+      {% endfor %}
+    </table></div>
+    {% else %}<p class="muted">No physical items identified.</p>{% endif %}
+
+    <div class="grid g2" style="margin-top:8px">
+      <div>
+        <h3>Design / engineering</h3><p class="small">{{ dr.design_engineering or '—' }}</p>
+        <h3>Processes</h3><div class="chips">{% for p in dr.processes %}<span>{{ p }}</span>{% else %}<span class="muted">—</span>{% endfor %}</div>
+        <h3>Materials</h3><div class="chips">{% for p in dr.materials %}<span>{{ p }}</span>{% else %}<span class="muted">—</span>{% endfor %}</div>
+        <h3>Object types</h3><div class="chips">{% for p in dr.object_types %}<span>{{ p }}</span>{% else %}<span class="muted">—</span>{% endfor %}</div>
+      </div>
+      <div class="kv" style="align-content:start">
+        <div>Category</div><div>{{ dr.category }}</div>
+        <div>Capability</div><div>{{ dr.capability_classification|replace('_', ' ') }}</div>
+        <div>Delivery model</div><div>{{ dr.delivery_model|replace('_', ' ') }}</div>
+        <div>Prime potential</div><div>{{ dr.prime_potential }}</div>
+        <div>Subcontract potential</div><div>{{ dr.subcontract_potential }}</div>
+        <div>Estimated value</div><div>{{ dr.estimated_value.text or 'unknown' }} {{ basis(dr.estimated_value.basis) }}</div>
+      </div>
+    </div>
+    {% if dr.subcontract_notes %}<p class="small"><b>Subcontract notes:</b> {{ dr.subcontract_notes }}</p>{% endif %}
+
+    <h3>Capability matches</h3>
+    {% if dr.capability_matches %}
+    <table><tr><th>Requirement</th><th>Outshaped capability</th><th>Type</th></tr>
+      {% for m in dr.capability_matches %}<tr><td>{{ m.requirement }}</td><td>{{ m.outshaped_capability }}</td>
+        <td><span class="badge {{ 'b-pursue' if m.type == 'direct' else ('b-changed' if m.type == 'gap' else 'b-investigate') }}">{{ m.type }}</span></td></tr>{% endfor %}
+    </table>
+    {% else %}<p class="muted">None listed.</p>{% endif %}
+
+    <div class="grid g2">
+      <div><h3>Obstacles</h3><ul class="tight">{% for x in dr.obstacles %}<li>{{ x }}</li>{% else %}<li class="muted">None listed</li>{% endfor %}</ul></div>
+      <div><h3>Qualifications required</h3><ul class="tight">{% for q in dr.qualifications %}<li>{% if q.concern %}<b>⚠</b> {% endif %}{{ q.requirement }} {{ basis(q.basis) }}</li>{% else %}<li class="muted">None listed</li>{% endfor %}</ul></div>
+      <div><h3>Next steps</h3><ul class="tight">{% for x in dr.next_steps %}<li>{{ x }}</li>{% else %}<li class="muted">—</li>{% endfor %}</ul></div>
+      <div><h3>Unknowns</h3><ul class="tight">{% for x in dr.unknowns %}<li>{{ x }}</li>{% else %}<li class="muted">—</li>{% endfor %}</ul></div>
+    </div>
+
+    {% if dr.excerpts %}
+    <h3>Relevant excerpts</h3>
+    {% for e in dr.excerpts %}<blockquote>“{{ e.quote }}”<div class="small muted">{{ e.source }} — {{ e.why }}</div></blockquote>{% endfor %}
+    {% endif %}
+  </div>
+  {% elif sr %}
+  <div class="card">
+    <h2>Quick AI screen</h2>
+    <p class="small muted">{{ o.screen.provider }} / {{ o.screen.model }} · {{ o.screen.created_at|d10 }} · description only, no attachments read.</p>
+    <div class="kv"><div>Search relevance</div><div>{{ sr.search_relevance }}</div><div>Outshaped fit</div><div>{{ sr.outshaped_fit }}</div>
+      <div>Category</div><div>{{ sr.category }}</div><div>Physical items</div><div>{{ sr.physical_items }}</div></div>
+    <p>{{ sr.reason }}</p>
+    <p class="small muted">Click <b>Analyze with documents</b> for the full evaluation.</p>
+  </div>
+  {% endif %}
+
+  {# ---------------------------------------------------- SAM.gov information #}
+  <div class="card">
+    <h2>SAM.gov information</h2>
+    <div class="kv">
+      <div>Notice ID</div><div class="mono">{{ o.notice_id }}</div>
+      <div>Solicitation #</div><div>{{ o.solicitation_number or '—' }}</div>
+      <div>Notice type</div><div>{{ o.notice_type or '—' }}{% if o.base_type and o.base_type != o.notice_type %} (base: {{ o.base_type }}){% endif %}</div>
+      <div>Posted</div><div>{{ o.posted_date|d10 or '—' }}</div>
+      <div>Response deadline</div><div>{{ deadline(o.response_deadline) }}</div>
+      <div>Archive date</div><div>{{ o.archive_date|d10 or '—' }}</div>
+      <div>NAICS</div><div>{{ o.naics or '—' }}</div>
+      <div>PSC</div><div>{{ o.psc or '—' }}</div>
+      <div>Set-aside</div><div>{{ o.set_aside or o.set_aside_code or 'None' }}</div>
+      <div>Place of performance</div><div>{{ [o.pop_city, o.pop_state, o.pop_zip, o.pop_country]|select|join(', ') or '—' }}</div>
+      {% if o.award_amount %}<div>Award amount</div><div>{{ o.award_amount }}</div>{% endif %}
+      {% if o.additional_info_link %}<div>More info</div><div><a href="{{ o.additional_info_link }}" target="_blank" rel="noopener">{{ o.additional_info_link|truncate(70) }}</a></div>{% endif %}
+      <div>Sources</div><div>{{ o.sources|join(', ') }} (description from {{ o.description_source or '—' }})</div>
+      <div>First / last seen</div><div>{{ o.first_seen|d10 }} / {{ o.last_seen|d10 }}</div>
+    </div>
+    <h3>Description</h3>
+    {% if o.description %}<div class="pre">{{ o.description }}</div>{% else %}<p class="muted">No description stored.</p>{% endif %}
+  </div>
+
+  {# ---------------------------------------------------- documents #}
+  <div class="card">
+    <h2>Documents <span class="count">{{ o.attachments|length }}</span></h2>
+    {% if not o.attachments %}<p class="muted">No attachments listed yet. They are looked up during a full analysis or the nightly attachment indexing.</p>{% else %}
+    <table>
+      <tr><th>File</th><th>Status</th><th class="num">Text</th><th></th></tr>
+      {% for a in o.attachments %}
+      <tr><td>{{ a.name or a.resource_id or 'attachment' }}{% if a.size %} <span class="small muted">({{ (a.size / 1024)|round|int }} KB)</span>{% endif %}
+            {% if a.error %}<div class="small muted">{{ a.error }}</div>{% endif %}</td>
+        <td><span class="badge {{ 'b-pursue' if a.status == 'ok' else ('b-investigate' if a.status in ('listed', 'no_text') else 'b-skip') }}">{{ a.status }}</span></td>
+        <td class="num small">{{ '{:,}'.format(a.text_chars) if a.text_chars else '' }}</td>
+        <td class="small">{% if a.text_path %}<a href="/opp/{{ o.notice_id }}/text/{{ a.id }}">text</a> · <a href="/opp/{{ o.notice_id }}/file/{{ a.id }}">original</a>{% endif %}</td></tr>
+      {% endfor %}
+    </table>
+    {% endif %}
+  </div>
+
+  {# ---------------------------------------------------- history #}
+  {% set real_revs = o.revisions|selectattr('significant')|list %}
+  {% if real_revs %}
+  <div class="card">
+    <h2>Changes since first seen</h2>
+    <table><tr><th>Detected</th><th>Source</th><th>What changed</th></tr>
+    {% for r in real_revs %}<tr><td class="small">{{ r.detected_at|d10 }}</td><td class="small">{{ r.source }}</td>
+      <td class="small">{% for k, v in r.changes.items() %}<div><b>{{ k|replace('_', ' ') }}</b>: {{ v[0] if v[0] is not none else '—' }} → {{ v[1] if v[1] is not none else '—' }}</div>{% endfor %}</td></tr>{% endfor %}
+    </table>
+    {% if o.revisions|length > real_revs|length %}<p class="small muted">{{ o.revisions|length - real_revs|length }} minor update(s) not shown (office names, formatting).</p>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if o.related %}
+  <div class="card">
+    <h2>Related notices (same solicitation #)</h2>
+    <ul class="tight">{% for r in o.related %}<li><a href="/opp/{{ r.notice_id }}">{{ r.title }}</a> <span class="small muted">{{ r.notice_type }} · {{ r.posted_date|d10 }}</span></li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+</div>
+
+{# ======================================================== right column #}
+<div class="grid" style="align-content:start">
+  <div class="card">
+    <h2>Your decision</h2>
+    {% for d, cls in [('pursue', 'good'), ('investigate', 'warn'), ('skip', 'bad')] %}
+    <form method="post" action="/opp/{{ o.notice_id }}/decision" style="margin-bottom:8px">
+      <input type="hidden" name="decision" value="{{ d }}">
+      <div class="row">
+        <button class="btn {{ cls }} {{ 'on' if dec.decision == d }}" style="width:110px">{{ d|capitalize }}</button>
+        <select name="reason" style="flex:1; width:auto">
+          <option value="">Reason (optional)</option>
+          {% for r in REASONS[d] %}<option {{ 'selected' if dec.decision == d and dec.reason == r }}>{{ r }}</option>{% endfor %}
+          {% if dec.decision == d and dec.reason and dec.reason not in REASONS[d] %}<option selected>{{ dec.reason }}</option>{% endif %}
+        </select>
+      </div>
+    </form>
+    {% endfor %}
+    {% if dec.decision %}
+    <form method="post" action="/opp/{{ o.notice_id }}/decision"><input type="hidden" name="decision" value="">
+      <button class="btn small">Clear decision</button></form>
+    {% endif %}
+    <p class="small muted">Decisions and reasons teach the app your preferences (see Learning). They never change the capabilities profile.</p>
+    <hr>
+    <form method="post" action="/opp/{{ o.notice_id }}/decision">
+      <input type="hidden" name="saved" value="{{ '0' if dec.saved else '1' }}">
+      <button class="btn">{{ 'Unsave' if dec.saved else 'Save for later' }}</button>
+    </form>
+    <form method="post" action="/opp/{{ o.notice_id }}/decision">
+      <label for="note">Notes</label>
+      <textarea id="note" name="note" rows="4">{{ dec.note or '' }}</textarea>
+      <button class="btn small" style="margin-top:6px">Save notes</button>
+    </form>
+  </div>
+
+  {% if dr %}
+  <div class="card">
+    <h2>Scores</h2>
+    <table>
+      {% for k, v in dr.assessments.items() %}
+      <tr><td class="small"><b>{{ k|replace('_', ' ')|capitalize }}</b><div class="muted">{{ v.rationale }}</div></td><td class="num">{{ score(v.score) }}</td></tr>
+      {% endfor %}
+      <tr><td class="small"><b>Confidence</b><div class="muted">{{ dr.confidence.rationale }}</div></td><td class="num">{{ score(dr.confidence.score) }}</td></tr>
+    </table>
+    <p class="small muted">Overall = weighted mean of the five scores (weights in Settings).</p>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <h2>How it was found</h2>
+    {% for f in o.found_by %}
+    <div class="small" style="margin-bottom:8px">
+      <a href="/runs/{{ f.run_id }}">Run #{{ f.run_id }}</a> · {{ f.started_at|d10 }}{% if f.profile_name %} · {{ f.profile_name }}{% endif %}<br>
+      Found by: {{ f.channels|join(', ') or '—' }} · stage reached: <b>{{ f.stage }}</b> · prescore {{ '%.0f'|format(f.prescore or 0) }}
+      {% if f.screen_score is not none %} · screen {{ '%.0f'|format(f.screen_score) }}{% endif %}
+      {% if f.reason %}<div class="muted">{{ f.reason }}</div>{% endif %}
+      {% set pd = f.prescore_detail %}
+      {% if pd.title_terms %}<div class="muted">Title matched: {{ pd.title_terms|join(', ') }}</div>{% endif %}
+      {% if pd.text_terms %}<div class="muted">Text matched: {{ pd.text_terms[:8]|join(', ') }}</div>{% endif %}
+      {% if pd.dimensions %}<div class="muted">Size matched: {{ pd.dimensions|join(', ') }}</div>{% endif %}
+      {% if pd.learned %}<div class="muted">Your Good/Bad marks: {{ '%+.0f'|format(pd.learned.delta) }} points ({{ pd.learned.chance }}% likely Good: {{ pd.learned.why|join(', ') }})</div>{% endif %}
+      {% if pd.poor_fit %}<div class="muted">Poor-fit signals: {{ pd.poor_fit if pd.poor_fit is string else pd.poor_fit|join(', ') }}</div>{% endif %}
+    </div>
+    {% else %}<p class="muted small">Not part of a search run yet (it came from the catalog import).</p>{% endfor %}
+  </div>
+
+  {% if o.decision_history %}
+  <div class="card">
+    <h2>Decision history</h2>
+    {% for h in o.decision_history %}<div class="small"><span class="muted">{{ h.changed_at|d10 }}</span> {{ h.field }}: {{ h.old_value or '—' }} → {{ h.new_value or '—' }}</div>{% endfor %}
+  </div>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

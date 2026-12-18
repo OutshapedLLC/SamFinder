@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Working…{% endblock %}
+{% block content %}
+<div class="card" style="max-width:700px;margin:40px auto">
+  <h2 id="title">Working…</h2>
+  <div class="progress" id="bar"><div></div></div>
+  <p id="msg" class="muted">{{ job.message }}</p>
+  <p id="err" class="notice bad" hidden></p>
+  <p class="small muted">You can leave this page; the job keeps running. Results appear on the Dashboard and Search history.</p>
+</div>
+<script>
+async function poll() {
+  const r = await fetch('/api/jobs/{{ job.id }}', {cache: 'no-store'});
+  const j = await r.json();
+  document.getElementById('msg').textContent = j.message || '';
+  if (j.status === 'done') {
+    if (j.result && j.result.redirect) { location.href = j.result.redirect; return; }
+    document.getElementById('title').textContent = 'Done'; document.getElementById('bar').hidden = true; return;
+  }
+  if (j.status === 'failed' || j.status === 'missing') {
+    document.getElementById('title').textContent = 'Failed';
+    document.getElementById('bar').hidden = true;
+    const e = document.getElementById('err'); e.hidden = false; e.textContent = j.error || 'The job is no longer known (the app was restarted).';
+    return;
+  }
+  setTimeout(poll, 1200);
+}
+poll();
+</script>
+{% endblock %}
